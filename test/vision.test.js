@@ -174,7 +174,6 @@ test('vision off stores pages but makes no model calls', async () => {
   }
 });
 
-
 test('vision can be re-run on a stored note', async () => {
   const ai = fakeAi({ description: 'A table of mitosis phases and their checkpoints.' });
   const app = createApp({ db: openDatabase(':memory:'), ai });
@@ -245,15 +244,15 @@ test('re-applying descriptions replaces them instead of stacking up', () => {
 test('applyVision with no descriptions leaves the note unchanged', async () => {
   const { createNotesRepo } = await import('../src/notes/repo.js');
   const notes = createNotesRepo(openDatabase(':memory:'));
-  const note = notes.create({
+  const note = await notes.create({
     title: 'Empty',
     filename: 'a.txt',
     mimetype: 'text/plain',
     buffer: Buffer.from('Body.'),
     content: 'Body.',
   });
-  const before = notes.get(note.id);
-  const after = notes.applyVision(note.id, { descriptions: [], model: 'fake/model' });
+  const before = await notes.get(note.id);
+  const after = await notes.applyVision(note.id, { descriptions: [], model: 'fake/model' });
   assert.equal(after.content, before.content);
   assert.equal(after.visionStatus, 'none');
 });

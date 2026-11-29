@@ -23,8 +23,8 @@ test('fenced code keeps its content and language', () => {
   assert.match(html, /print\("&lt;hi&gt;"\)/);
 });
 
-test('tables render with a header row', () => {
-  const html = renderMarkdown('| Term | Meaning |\n| --- | --- |\n| ATP | energy |');
+test('tables render with a header row and aligned separators', () => {
+  const html = renderMarkdown('| Term | Meaning |\n| :--- | ---: |\n| ATP | energy |');
   assert.match(html, /<table><thead><tr><th>Term<\/th><th>Meaning<\/th><\/tr><\/thead>/);
   assert.match(html, /<td>ATP<\/td><td>energy<\/td>/);
 });
@@ -36,8 +36,8 @@ test('only http(s) links become anchors', () => {
   assert.doesNotMatch(unsafe, /<a /);
 });
 
-test('ordered lists and blockquotes render', () => {
-  const html = renderMarkdown('1. first\n2. second\n\n> quoted');
-  assert.match(html, /<ol>\n<li>first<\/li>\n<li>second<\/li>\n<\/ol>/);
+test('ordered lists, strikethrough and blockquotes render', () => {
+  const html = renderMarkdown('1. first\n2. ~~second~~\n\n> quoted');
+  assert.match(html, /<ol>\n<li>first<\/li>\n<li><del>second<\/del><\/li>\n<\/ol>/);
   assert.match(html, /<blockquote>quoted<\/blockquote>/);
 });

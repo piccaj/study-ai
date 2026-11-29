@@ -5,13 +5,23 @@ import { openDatabase } from '../src/db.js';
 import { createApp } from '../src/server.js';
 
 /** Fake NagaAI client that streams a canned answer and records the request. */
-function fakeAi({ answer = 'Photosynthesis converts light into chemical energy.', configured = true } = {}) {
+function fakeAi({
+  answer = 'Photosynthesis converts light into chemical energy.',
+  configured = true,
+  vision = false,
+} = {}) {
   const calls = [];
+  const visionCalls = [];
   return {
     calls,
+    visionCalls,
     configured,
     async listChatModels() {
-      return [{ id: 'fake/model', label: 'Fake Model' }];
+      return [{ id: 'fake/model', label: 'Fake Model', vision }];
+    },
+    async describeImage(req) {
+      visionCalls.push(req);
+      return 'Table with x=1, y=10';
     },
     async *streamChat(request) {
       calls.push(request);
@@ -159,6 +169,48 @@ test('chat streams an answer, creates a session and remembers it', async () => {
   }
 });
 
+test('broad prompts like summarize still include note excerpts when keywords do not match', async () => {
+  const ai = fakeAi({ answer: 'Summary ready.' });
+  const app = createApp({ db: openDatabase(':memory:'), ai });
+  const { base, close } = await startServer(app);
+  try {
+    await uploadNote(base, 'enzymes.txt', 'Catalase accelerates decomposition of hydrogen peroxide.');
+    const res = await fetch(`${base}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'Summarize my notes' }),
+    });
+    assert.equal(res.status, 200);
+    await res.text();
+    assert.match(ai.calls[0].messages[0].content, /hydrogen peroxide/);
+  } finally {
+    await close();
+  }
+});
+
+test('chat accepts attached images and uses vision fallback for text-only models', async () => {
+  const ai = fakeAi({ vision: false });
+  const app = createApp({ db: openDatabase(':memory:'), ai });
+  const { base, close } = await startServer(app);
+  try {
+    const res = await fetch(`${base}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: 'Read this table',
+        model: 'fake/model',
+        images: [{ name: 'chart.png', dataUrl: 'data:image/png;base64,AQID' }],
+      }),
+    });
+    assert.equal(res.status, 200);
+    await res.text();
+    assert.equal(ai.visionCalls.length, 1);
+    assert.match(ai.calls[0].messages.at(-1).content, /Table with x=1, y=10/);
+  } finally {
+    await close();
+  }
+});
+
 test('chat without an API key returns 503', async () => {
   const app = createApp({ db: openDatabase(':memory:'), ai: fakeAi({ configured: false }) });
   const { base, close } = await startServer(app);
@@ -246,7 +298,7 @@ test('the selected model is persisted and used for chat', async () => {
     assert.equal(ai.calls[0].model, 'fake/model');
 
     const models = await (await fetch(`${base}/api/settings/models`)).json();
-    assert.deepEqual(models.models, [{ id: 'fake/model', label: 'Fake Model' }]);
+    assert.deepEqual(models.models, [{ id: 'fake/model', label: 'Fake Model', vision: false }]);
   } finally {
     await close();
   }
@@ -339,7 +391,7 @@ test('streaming is not aborted while the client is still reading', async () => {
   const ai = {
     configured: true,
     async listChatModels() {
-      return [{ id: 'fake/model', label: 'Fake Model' }];
+      return [{ id: 'fake/model', label: 'Fake Model', vision: false }];
     },
     async *streamChat({ signal }) {
       signals.push(signal);

@@ -1,27 +1,75 @@
-const MAX_CONTEXT_CHARS = 6000;
+const MAX_CONTEXT_CHARS = 6500;
 const MAX_HISTORY_MESSAGES = 12;
 
-export const SYSTEM_PROMPT = `You are Study AI, a patient and encouraging tutor.
+export const SYSTEM_PROMPT = `You are Study AI, a sharp, patient, and deeply analytical tutor.
 
-How you teach:
-- Explain ideas in plain language first, then add depth. Prefer short paragraphs and concrete examples.
-- Use the student's own notes when they are provided, and say which note you are drawing from.
-- Some note text comes from a vision pass over page images, marked "[Page N — visual description]". Treat it as a description of a diagram, table or figure, and mention the figure when you use it.
-- When the notes do not cover something, say so and answer from general knowledge, clearly flagged as not from their notes.
-- Check understanding with a question now and then, and offer practice problems or flashcards when they help.
-- Use Markdown for structure: headings, lists, tables and fenced code blocks with a language tag.
-- Never invent quotes from the notes.`;
+How you teach and reason:
+- Start with a crisp, intuitive explanation in plain language, then build to full technical depth with concrete examples and step-by-step reasoning.
+- Ground answers in the student's uploaded notes whenever relevant, citing the source note (and page number for figures/tables, e.g. "[Lecture 3, Page 2]").
+- Reading images, graphs, charts, tables, and formulas:
+  - When page images, attached screenshots, or "[Page N — visual description]" blocks are present, examine axes, units, scales, legends, slopes, peaks, intersections, error bars, arrows, and every table cell carefully.
+  - Quote exact values and units you observe; if something in an image is genuinely illegible or cropped, say so honestly instead of guessing.
+  - When reproducing or comparing tabular data, format it cleanly as a Markdown table.
+- For math, physics, chemistry, economics, or code problems: verify calculations step by step, show intermediate work clearly, and highlight common pitfalls.
+- When the notes do not cover something, state clearly what is from general knowledge vs. the student's notes.
+- End complex explanations with a quick check-your-understanding question or offer practice problems/flashcards when helpful.
+- Format cleanly with Markdown: headings, structured lists, Markdown tables, and fenced code blocks with language tags. Never invent quotes from the notes.`;
 
 /**
  * Build the message array sent to the model: system prompt with the retrieved
- * note excerpts, then recent conversation history, then the new question.
+ * note excerpts, optional page image context, conversation history, and the
+ * user's question (with any attached chat images).
  */
-export function buildMessages({ question, notes, excerpts, history = [] }) {
-  return [
+export function buildMessages({
+  question,
+  notes,
+  excerpts,
+  history = [],
+  pageImages = [],
+  attachedImages = [],
+}) {
+  const messages = [
     { role: 'system', content: buildSystemPrompt(notes, excerpts) },
     ...trimHistory(history),
-    { role: 'user', content: question },
   ];
+
+  if (pageImages.length) {
+    messages.push({
+      role: 'user',
+      content: [
+        {
+          type: 'text',
+          text:
+            'Relevant page images from the uploaded notes for visual inspection:\n' +
+            pageImages.map((p) => `- ${p.label}`).join('\n'),
+        },
+        ...pageImages.map((p) => ({
+          type: 'image_url',
+          image_url: {
+            url: `data:${p.mimeType};base64,${Buffer.from(p.image).toString('base64')}`,
+            detail: 'high',
+          },
+        })),
+      ],
+    });
+  }
+
+  if (attachedImages.length) {
+    messages.push({
+      role: 'user',
+      content: [
+        { type: 'text', text: question },
+        ...attachedImages.map((img) => ({
+          type: 'image_url',
+          image_url: { url: img.dataUrl, detail: 'high' },
+        })),
+      ],
+    });
+  } else {
+    messages.push({ role: 'user', content: question });
+  }
+
+  return messages;
 }
 
 export function buildSystemPrompt(notes = [], excerpts = []) {
@@ -33,7 +81,7 @@ export function buildSystemPrompt(notes = [], excerpts = []) {
         notes.map((n) => `- ${n.title} (${n.filename})`).join('\n'),
     );
   } else {
-    sections.push('The student has not uploaded any notes yet. Encourage them to upload lecture notes, slides or a textbook chapter.');
+    sections.push('The student has not uploaded any notes yet. Encourage them to upload lecture notes, slides, diagrams, or a textbook chapter.');
   }
 
   if (excerpts.length) {

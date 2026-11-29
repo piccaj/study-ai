@@ -41,3 +41,21 @@ test('ordered lists, strikethrough and blockquotes render', () => {
   assert.match(html, /<ol>\n<li>first<\/li>\n<li><del>second<\/del><\/li>\n<\/ol>/);
   assert.match(html, /<blockquote>quoted<\/blockquote>/);
 });
+
+test('inline and display LaTeX math render without italic corruption', () => {
+  const html = renderMarkdown(
+    'Compare $H_0$ and $H_1$ ($p < 0.001$).\n\n$$\\chi^2 = \\frac{100}{20} \\approx 5$$',
+  );
+  assert.doesNotMatch(html, /<em>/);
+  assert.match(html, /class="math-inline" data-tex="H_0"/);
+  assert.match(html, /class="math-inline" data-tex="p &lt; 0.001"/);
+  assert.match(html, /class="math-display" data-tex="\\chi\^2 = \\frac\{100\}\{20\} \\approx 5"/);
+  assert.match(html, /χ<sup>2<\/sup>/);
+});
+
+test('dollars inside code blocks are not treated as math', () => {
+  const html = renderMarkdown('Run `$HOME` or `$x$` in code.');
+  assert.match(html, /<code>\$HOME<\/code>/);
+  assert.match(html, /<code>\$x\$<\/code>/);
+  assert.doesNotMatch(html, /math-inline/);
+});

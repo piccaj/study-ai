@@ -1089,6 +1089,49 @@ input {
   color: var(--danger);
 }
 
+.followup-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+  animation: blockFadeIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.followup-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  padding: 9px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: border-color 0.16s, background 0.16s, transform 0.14s;
+}
+
+.followup-chip svg {
+  width: 15px;
+  height: 15px;
+  color: var(--accent);
+  flex: none;
+  transition: transform 0.16s;
+}
+
+.followup-chip:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  transform: translateY(-1px);
+}
+
+.followup-chip:hover svg {
+  transform: translateX(2px);
+}
+
 /* ---------- Interactive Quiz Widget ---------- */
 
 .quiz-building {

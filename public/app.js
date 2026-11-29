@@ -720,9 +720,10 @@ async function sendMessage(text) {
           reply.setRaw(answer);
           el.messages.scrollTop = el.messages.scrollHeight;
         } else if (event === 'done') {
-          reply.body.innerHTML = renderMarkdown(answer);
+          const finalAnswer = answer || data.message?.content || '';
+          reply.body.innerHTML = renderMarkdown(finalAnswer);
           enhanceRichContent(reply.body);
-          reply.setRaw(answer);
+          reply.setRaw(finalAnswer);
           reply.metaActions.hidden = false;
           if (data.message?.content) loadConversations();
         } else if (event === 'error') {

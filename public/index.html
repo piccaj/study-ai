@@ -29,10 +29,7 @@
                 <path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H13v17h6.5A2.5 2.5 0 0 1 22 22V5.5Z" />
               </svg>
             </span>
-            <div>
-              <h1>Study AI</h1>
-              <p>Multimodal Note Tutor</p>
-            </div>
+            <h1>Study AI</h1>
           </div>
           <div class="brand-actions">
             <button type="button" class="icon-btn" id="theme-toggle" title="Toggle light/dark theme" aria-label="Toggle theme">
@@ -56,15 +53,12 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
             <path d="M12 5v14M5 12h14" />
           </svg>
-          <span>New study session</span>
+          <span>New session</span>
         </button>
 
         <section class="panel notes-panel">
           <div class="panel-head">
-            <div class="panel-title-group">
-              <h2>Materials</h2>
-              <span class="count-pill" id="notes-count">0</span>
-            </div>
+            <h2>Notes</h2>
             <label class="upload-pill" title="Upload PDF, DOCX, images, CSV, Markdown, or text">
               <input
                 type="file"
@@ -74,34 +68,18 @@
                 accept=".txt,.md,.markdown,.pdf,.docx,.csv,.json,.html,.htm,.png,.jpg,.jpeg,.webp"
               />
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="17 8 12 3 7 8" />
-                <line x1="12" y1="3" x2="12" y2="15" />
+                <path d="M12 5v14M5 12h14" />
               </svg>
-              <span>Upload</span>
+              <span>Add</span>
             </label>
           </div>
-
-          <label class="dropzone-mini" id="sidebar-dropzone" for="file-input">
-            <span class="dropzone-label">Drop PDFs, slides, tables, or diagrams</span>
-            <span class="dropzone-formats">PDF · DOCX · PNG/JPG/WEBP · CSV · MD</span>
-          </label>
-
-          <label class="switch-row" title="Automatically read diagrams, tables, charts, and equations on upload">
-            <input type="checkbox" id="vision-toggle" checked />
-            <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-            <span class="switch-text">Auto-read diagrams &amp; tables</span>
-          </label>
 
           <ul class="note-list" id="note-list"></ul>
         </section>
 
         <section class="panel sessions-panel">
           <div class="panel-head">
-            <div class="panel-title-group">
-              <h2>Sessions</h2>
-              <span class="count-pill" id="sessions-count">0</span>
-            </div>
+            <h2>Sessions</h2>
           </div>
           <ul class="conversation-list" id="conversation-list"></ul>
         </section>
@@ -109,8 +87,11 @@
         <footer class="sidebar-footer">
           <div class="model-field">
             <div class="model-label-row">
-              <label for="model-input">Tutor model</label>
-              <span class="vision-cap-badge" id="model-vision-badge" hidden>Vision</span>
+              <label for="model-input">Model</label>
+              <span class="connection-inline" id="key-status-pill">
+                <span class="status-dot" id="key-dot"></span>
+                <span id="key-status">Checking…</span>
+              </span>
             </div>
             <div class="model-combobox" id="model-combobox">
               <input
@@ -128,10 +109,6 @@
               </button>
               <div class="model-dropdown" id="model-dropdown" hidden></div>
             </div>
-          </div>
-          <div class="connection-pill" id="key-status-pill">
-            <span class="status-dot" id="key-dot"></span>
-            <span class="hint" id="key-status">Checking connection…</span>
           </div>
         </footer>
       </aside>
@@ -179,7 +156,7 @@
             </span>
             <h2>Understand every lecture, chart, and table</h2>
             <p class="hero-sub">
-              Upload slides, PDFs, or images to index every diagram and table — or paste a screenshot straight into chat.
+              Drop slides, PDFs, or images anywhere to index every diagram and table — or paste a screenshot straight into chat.
             </p>
             <div class="library-pill" id="library-summary">No study materials uploaded yet</div>
 

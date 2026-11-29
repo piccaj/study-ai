@@ -59,3 +59,13 @@ test('dollars inside code blocks are not treated as math', () => {
   assert.match(html, /<code>\$x\$<\/code>/);
   assert.doesNotMatch(html, /math-inline/);
 });
+
+test('multi-line FollowUp tags render as clickable suggestion chips with escaped HTML', () => {
+  const html = renderMarkdown(
+    'Nice job!\n\n<FollowUp label="Try <script>4</script> more problems?"\nquery="Give me 4 new practice problems on & expected counts"/>',
+  );
+  assert.match(html, /<div class="followup-row"><button type="button" class="followup-chip"/);
+  assert.match(html, /data-query="Give me 4 new practice problems on &amp; expected counts"/);
+  assert.match(html, /<span>Try &lt;script&gt;4&lt;\/script&gt; more problems\?<\/span>/);
+  assert.doesNotMatch(html, /<script>/);
+});

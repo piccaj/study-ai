@@ -15,7 +15,7 @@ test('system prompt lists the notes and includes retrieved excerpts', () => {
 
 test('system prompt nudges uploads when there are no notes', () => {
   const prompt = buildSystemPrompt([], []);
-  assert.match(prompt, /not uploaded any notes yet/);
+  assert.match(prompt, /not uploaded any notes yet/i);
   assert.doesNotMatch(prompt, /<excerpt/);
 });
 
@@ -38,6 +38,21 @@ test('messages keep the recent history and append the new question', () => {
   assert.equal(messages.at(-1).content, 'What is ATP?');
   assert.equal(messages.length, 1 + 12 + 1);
   assert.equal(messages[1].content, 'm8');
+});
+
+test('messages include page images and attached chat images when provided', () => {
+  const messages = buildMessages({
+    question: 'Explain the slope.',
+    notes: [],
+    excerpts: [],
+    pageImages: [{ label: 'Physics — Page 1', mimeType: 'image/jpeg', image: Buffer.from('jpg') }],
+    attachedImages: [{ dataUrl: 'data:image/png;base64,AAAA' }],
+  });
+  assert.equal(messages.length, 3);
+  assert.equal(messages[1].content[1].type, 'image_url');
+  assert.match(messages[1].content[1].image_url.url, /^data:image\/jpeg;base64,/);
+  assert.equal(messages[2].content[0].text, 'Explain the slope.');
+  assert.equal(messages[2].content[1].image_url.url, 'data:image/png;base64,AAAA');
 });
 
 test('titles are trimmed to a readable length', () => {

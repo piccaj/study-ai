@@ -1,9 +1,62 @@
 /**
- * Small, dependency-free Markdown renderer for chat bubbles and note previews.
- * Input is escaped first, so model output cannot inject HTML.
+ * Small, dependency-free Markdown + LaTeX math renderer for chat bubbles and
+ * note previews. Input is escaped first, so model output cannot inject HTML.
+ * When KaTeX is loaded in the browser, `.math-inline` / `.math-display` nodes
+ * are upgraded with full KaTeX typesetting; otherwise a readable Unicode/HTML
+ * fallback renders automatically.
  */
 export function renderMarkdown(source) {
-  const lines = escapeHtml(String(source ?? '')).split('\n');
+  let text = escapeHtml(String(source ?? ''));
+
+  const fencedBlocks = [];
+  text = text.replace(/```([\w-]*)\n([\s\S]*?)```/g, (_, lang, body) => {
+    const idx = fencedBlocks.length;
+    fencedBlocks.push({ lang: String(lang ?? '').replace(/[^\w-]/g, ''), body });
+    return `\u0000FENCE${idx}\u0000`;
+  });
+
+  const inlineCodes = [];
+  text = text.replace(/`([^`\n]+)`/g, (_, code) => {
+    const idx = inlineCodes.length;
+    inlineCodes.push(code);
+    return `\u0000CODE${idx}\u0000`;
+  });
+
+  const displayMaths = [];
+  text = text.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => {
+    const idx = displayMaths.length;
+    displayMaths.push(unescapeHtml(tex).trim());
+    return `\n\n\u0000DMATH${idx}\u0000\n\n`;
+  });
+  text = text.replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => {
+    const idx = displayMaths.length;
+    displayMaths.push(unescapeHtml(tex).trim());
+    return `\n\n\u0000DMATH${idx}\u0000\n\n`;
+  });
+
+  const inlineMaths = [];
+  text = text.replace(/\\\((.+?)\\\)/g, (_, tex) => {
+    const idx = inlineMaths.length;
+    inlineMaths.push(unescapeHtml(tex).trim());
+    return `\u0000IMATH${idx}\u0000`;
+  });
+  text = text.replace(/(^|[^\\])\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/g, (match, prefix, tex) => {
+    // Preserve currency ranges or plain dollar numbers if written like $50-$100
+    if (/^\d[\d,.\s]*$/.test(tex.trim())) {
+      return `${prefix}$${tex}`;
+    }
+    const idx = inlineMaths.length;
+    inlineMaths.push(unescapeHtml(tex).trim());
+    return `${prefix}\u0000IMATH${idx}\u0000`;
+  });
+
+  // Restore fenced code blocks before line parsing so open/close fences stay intact
+  text = text.replace(/\u0000FENCE(\d+)\u0000/g, (_, idx) => {
+    const { lang, body } = fencedBlocks[Number(idx)];
+    return `\`\`\`${lang}\n${body}\`\`\``;
+  });
+
+  const lines = text.split('\n');
   const out = [];
   let listType = null;
   let inCode = false;
@@ -11,6 +64,13 @@ export function renderMarkdown(source) {
   let codeLines = [];
   let paragraph = [];
   let tableRows = [];
+
+  const restoreInlineTokens = (html) =>
+    html
+      .replace(/\u0000IMATH(\d+)\u0000/g, (_, idx) => renderMathTag(inlineMaths[Number(idx)], false))
+      .replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => `<code>${inlineCodes[Number(idx)]}</code>`);
+
+  const formatInline = (raw) => restoreInlineTokens(inline(raw));
 
   const closeList = () => {
     if (listType) {
@@ -28,12 +88,12 @@ export function renderMarkdown(source) {
     if (tableRows.length >= 2 && isSeparatorRow(tableRows[1])) {
       const [head, , ...body] = tableRows;
       const cells = (row, tag) =>
-        `<tr>${splitTableRow(row).map((c) => `<${tag}>${inline(c)}</${tag}>`).join('')}</tr>`;
+        `<tr>${splitTableRow(row).map((c) => `<${tag}>${formatInline(c)}</${tag}>`).join('')}</tr>`;
       out.push(
         `<table><thead>${cells(head, 'th')}</thead><tbody>${body.map((r) => cells(r, 'td')).join('')}</tbody></table>`,
       );
     } else if (tableRows.length) {
-      out.push(`<p>${tableRows.map((r) => inline(r)).join('<br>')}</p>`);
+      out.push(`<p>${tableRows.map((r) => formatInline(r)).join('<br>')}</p>`);
     }
     tableRows = [];
   };
@@ -41,7 +101,10 @@ export function renderMarkdown(source) {
   for (const line of lines) {
     if (line.trim().startsWith('```')) {
       if (inCode) {
-        out.push(`<pre><code class="language-${codeLang}">${codeLines.join('\n')}</code></pre>`);
+        const restoredCode = codeLines
+          .join('\n')
+          .replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => `\`${inlineCodes[Number(idx)]}\``);
+        out.push(`<pre><code class="language-${codeLang}">${restoredCode}</code></pre>`);
         inCode = false;
         codeLines = [];
         codeLang = '';
@@ -56,6 +119,15 @@ export function renderMarkdown(source) {
     }
     if (inCode) {
       codeLines.push(line);
+      continue;
+    }
+
+    const dmath = line.trim().match(/^\u0000DMATH(\d+)\u0000$/);
+    if (dmath) {
+      flushParagraph();
+      closeList();
+      flushTable();
+      out.push(renderMathTag(displayMaths[Number(dmath[1])], true));
       continue;
     }
 
@@ -78,7 +150,7 @@ export function renderMarkdown(source) {
       flushParagraph();
       closeList();
       const level = Math.min(heading[1].length + 1, 6);
-      out.push(`<h${level}>${inline(heading[2])}</h${level}>`);
+      out.push(`<h${level}>${formatInline(heading[2])}</h${level}>`);
       continue;
     }
 
@@ -86,7 +158,7 @@ export function renderMarkdown(source) {
     if (quote) {
       flushParagraph();
       closeList();
-      out.push(`<blockquote>${inline(quote[1])}</blockquote>`);
+      out.push(`<blockquote>${formatInline(quote[1])}</blockquote>`);
       continue;
     }
 
@@ -100,7 +172,7 @@ export function renderMarkdown(source) {
         out.push(`<${wanted}>`);
         listType = wanted;
       }
-      out.push(`<li>${inline((ordered || bullet)[1])}</li>`);
+      out.push(`<li>${formatInline((ordered || bullet)[1])}</li>`);
       continue;
     }
 
@@ -111,7 +183,7 @@ export function renderMarkdown(source) {
       out.push('<hr>');
       continue;
     }
-    paragraph.push(inline(line.trim()));
+    paragraph.push(formatInline(line.trim()));
   }
 
   if (inCode && codeLines.length) {
@@ -121,6 +193,67 @@ export function renderMarkdown(source) {
   flushParagraph();
   closeList();
   return out.join('\n');
+}
+
+function renderMathTag(tex, display) {
+  const safeAttr = escapeAttr(tex);
+  const fallback = renderMathFallback(tex);
+  return display
+    ? `<div class="math-display" data-tex="${safeAttr}">${fallback}</div>`
+    : `<span class="math-inline" data-tex="${safeAttr}">${fallback}</span>`;
+}
+
+/** Readable Unicode/HTML fallback when KaTeX has not loaded or during unit tests. */
+export function renderMathFallback(tex) {
+  let s = escapeHtml(String(tex ?? ''));
+  const replacements = [
+    [/\\times\b/g, '×'],
+    [/\\cdot\b/g, '·'],
+    [/\\div\b/g, '÷'],
+    [/\\pm\b/g, '±'],
+    [/\\approx\b/g, '≈'],
+    [/\\neq\b|\\ne\b/g, '≠'],
+    [/\\leq\b|\\le\b/g, '≤'],
+    [/\\geq\b|\\ge\b/g, '≥'],
+    [/\\infty\b/g, '∞'],
+    [/\\rightarrow\b|\\to\b/g, '→'],
+    [/\\leftarrow\b/g, '←'],
+    [/\\leftrightarrow\b/g, '↔'],
+    [/\\Rightarrow\b/g, '⇒'],
+    [/\\alpha\b/g, 'α'],
+    [/\\beta\b/g, 'β'],
+    [/\\gamma\b/g, 'γ'],
+    [/\\delta\b/g, 'δ'],
+    [/\\Delta\b/g, 'Δ'],
+    [/\\epsilon\b/g, 'ε'],
+    [/\\theta\b/g, 'θ'],
+    [/\\lambda\b/g, 'λ'],
+    [/\\mu\b/g, 'μ'],
+    [/\\sigma\b/g, 'σ'],
+    [/\\Sigma\b|\\sum\b/g, 'Σ'],
+    [/\\pi\b/g, 'π'],
+    [/\\chi\b/g, 'χ'],
+    [/\\omega\b/g, 'ω'],
+    [/\\Omega\b/g, 'Ω'],
+    [/\\degree\b|\\circ\b/g, '°'],
+    [/\\text\{([^{}]*)\}/g, '$1'],
+    [/\\mathrm\{([^{}]*)\}/g, '$1'],
+    [/\\mathbf\{([^{}]*)\}/g, '<strong>$1</strong>'],
+    [/\\sqrt\{([^{}]*)\}/g, '√($1)'],
+  ];
+  for (const [pattern, target] of replacements) {
+    s = s.replace(pattern, target);
+  }
+  for (let i = 0; i < 3; i += 1) {
+    s = s.replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, '($1)/($2)');
+  }
+  s = s
+    .replace(/\^\{([^{}]*)\}/g, '<sup>$1</sup>')
+    .replace(/\^([A-Za-z0-9]+)/g, '<sup>$1</sup>')
+    .replace(/_\{([^{}]*)\}/g, '<sub>$1</sub>')
+    .replace(/_([A-Za-z0-9]+)/g, '<sub>$1</sub>')
+    .replace(/[{}]/g, '');
+  return s;
 }
 
 function splitTableRow(row) {
@@ -138,7 +271,6 @@ function isSeparatorRow(row) {
 
 function inline(text) {
   return text
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/~~([^~]+)~~/g, '<del>$1</del>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1<em>$2</em>')
@@ -151,4 +283,15 @@ function escapeHtml(text) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+}
+
+function unescapeHtml(text) {
+  return text
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+function escapeAttr(text) {
+  return escapeHtml(String(text)).replace(/"/g, '&quot;');
 }

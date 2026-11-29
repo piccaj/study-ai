@@ -41,8 +41,7 @@ export function renderMarkdown(source) {
     return `\u0000IMATH${idx}\u0000`;
   });
   text = text.replace(/(^|[^\\])\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/g, (match, prefix, tex) => {
-    // Preserve currency ranges or plain dollar numbers if written like $50-$100
-    if (/^\d[\d,.\s]*$/.test(tex.trim())) {
+    if (/^\d{2,}(?:,\d{3})*(?:\.\d+)?$/.test(tex.trim())) {
       return `${prefix}$${tex}`;
     }
     const idx = inlineMaths.length;
@@ -186,8 +185,12 @@ export function renderMarkdown(source) {
     paragraph.push(formatInline(line.trim()));
   }
 
-  if (inCode && codeLines.length) {
-    out.push(`<pre><code>${codeLines.join('\n')}</code></pre>`);
+  if (inCode) {
+    const restoredOpen = codeLines
+      .join('\n')
+      .replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => `\`${inlineCodes[Number(idx)]}\``);
+    const cls = codeLang ? ` class="language-${codeLang}"` : '';
+    out.push(`<pre><code${cls} data-open="1">${restoredOpen}</code></pre>`);
   }
   flushTable();
   flushParagraph();

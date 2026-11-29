@@ -66,9 +66,12 @@ export function createApp({
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Pterodactyl-style panels expose the allocated port as SERVER_PORT.
   const port = Number(process.env.PORT ?? process.env.SERVER_PORT ?? 12000);
-  const app = createApp();
+  const db = openDatabase();
+  await db.init();
+  const app = createApp({ db });
   app.listen(port, () => {
-    console.log(`Study AI listening on http://localhost:${port}`);
+    const mode = db.isRemote ? 'Turso' : 'local SQLite';
+    console.log(`Study AI listening on http://localhost:${port} (${mode})`);
     if (!process.env.NAGA_API_KEY) console.warn('NAGA_API_KEY is not set — chat will return 503 until it is.');
   });
 }

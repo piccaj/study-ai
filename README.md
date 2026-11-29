@@ -1,8 +1,8 @@
 # Study AI
 
 Upload your notes, ask questions, and get tutored by an AI. Notes are stored and
-indexed locally; conversations and settings persist between restarts. Answers come
-from the [NagaAI](https://naga.ac) OpenAI-compatible API.
+indexed locally (or remotely via Turso); conversations and settings persist
+between restarts. Answers come from the [NagaAI](https://naga.ac) OpenAI-compatible API.
 
 ## Features
 
@@ -16,7 +16,8 @@ from the [NagaAI](https://naga.ac) OpenAI-compatible API.
 - **Streaming answers** — replies stream token by token with Markdown rendering
   (headings, lists, tables, code, links).
 - **Everything remembered** — notes, conversations, messages, and the chosen model
-  live in `data/study.db` and survive restarts.
+  live in `data/study-ai.db` locally or in a [Turso](https://turso.tech) database
+  when `TURSO_DATABASE_URL` is set.
 - **Note editor** — open any note to read or correct the extracted text; edits are
   re-indexed immediately.
 - **Any NagaAI model** — pick from the live catalog (700+ chat models) in the
@@ -40,11 +41,13 @@ still runs — you can upload and edit notes, but chat returns HTTP 503.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `NAGA_API_KEY` | – | NagaAI key (required for chat) |
+| `TURSO_DATABASE_URL` | – | Optional Turso/libSQL URL (`libsql://...` or `https://...`) for remote persistence |
+| `TURSO_AUTH_TOKEN` | – | Turso database auth token (used with `TURSO_DATABASE_URL`) |
 | `NAGA_BASE_URL` | `https://api.naga.ac/v1` | OpenAI-compatible endpoint |
 | `NAGA_MODEL` | `google/gemini-3.5-flash-lite` | Default chat model |
 | `NAGA_VISION_MODEL` | `google/gemini-3.8-flash` | Model that describes page images |
 | `PORT` | `12000` | HTTP port |
-| `DATA_DIR` | `./data` | SQLite location |
+| `DATA_DIR` | `./data` | Local SQLite location (ignored when `TURSO_DATABASE_URL` is set) |
 | `MAX_UPLOAD_MB` | `25` | Upload size limit |
 | `MAX_PDF_PAGES` | `20` | Pages rendered and described per PDF |
 
@@ -83,41 +86,29 @@ multi-step physics, dense diagrams — switch to `google/gemini-2.5-pro` or
 already use, but free requests are rate limited, which stalls bulk page
 description. Paid models have no such limit.
 
-## Deploying to Render
+## Deploying to Render (Free with Turso)
 
-The repo includes a `render.yaml` blueprint, so Render can create the service,
-disk and environment variables in one step: **New → Blueprint**, pick the repo,
-then paste your `NAGA_API_KEY` when prompted. Nothing secret is committed —
-`NAGA_API_KEY` uses `sync: false`, which makes Render ask for it at deploy time.
+Render's free web service filesystem is **ephemeral** — wiped on every deploy
+and restart — so `render.yaml` is configured for **Render Free + Turso** (both
+free, no credit card required):
 
-There is no `.env` in production. Render injects environment variables
-directly, and `npm start` uses `--env-file-if-exists=.env`, so the same command
-works locally and on Render.
+1. Create a free database on [Turso](https://turso.tech) and copy its database
+   URL (`libsql://...`) and auth token.
+2. In Render, choose **New → Blueprint**, pick this repository, and enter your
+   `NAGA_API_KEY`, `TURSO_DATABASE_URL`, and `TURSO_AUTH_TOKEN` when prompted.
 
-### The part that matters: your notes need a disk
-
-SQLite stores notes, conversations and page images in a single file under
-`DATA_DIR`. A Render service's filesystem is **ephemeral** — wiped on every
-deploy and restart — so without a persistent disk, every note and conversation
-is lost whenever you push. Two consequences:
-
-- **Free instances cannot attach a disk at all.** The free tier is fine for
-  trying the UI, but notes vanish on redeploy and the service sleeps after 15
-  minutes of inactivity. Use `plan: starter` (or higher) for real use.
-- `DATA_DIR` must equal the disk's `mountPath`. The blueprint sets both to
-  `/var/data`. If they diverge, the app happily writes to ephemeral storage and
-  you lose data without any error.
-
-Disks bill at about $0.25/GB/month, so the 1 GB in the blueprint is a few cents.
-Render also takes daily snapshots of disks automatically.
+There is no `.env` in production. Render injects environment variables directly,
+and `npm start` uses `--env-file-if-exists=.env`, so the same command works
+locally (using `./data/study-ai.db`) and on Render (using Turso).
 
 ### Things to know
 
-- **Single instance only.** SQLite does not work across multiple instances, and
-  a disk can only mount to one service. Leave scaling at 1.
+- **Cold starts on Render Free.** Free Render services sleep after 15 minutes of
+  inactivity and take ~30–50s to wake on the next request; your notes and chats
+  stay safe in Turso.
 - **Memory.** Rendering a PDF peaks around 155 MB RSS for an 8-page deck.
-  `starter` (512 MB) is enough; large decks with `MAX_PDF_PAGES` raised will want
-  more headroom.
+  Render's 512 MB free tier is enough; large decks with `MAX_PDF_PAGES` raised
+  will want more headroom.
 - **Node version.** `node:sqlite` needs Node 22.13+, and `package.json` says so.
   Render's default for new services is 24.x, so this normally needs no action.
   To pin it, add a `NODE_VERSION` env var or a `.node-version` file.
@@ -220,6 +211,7 @@ carries the conversation id, title, and the notes that were used.
 npm test
 ```
 
-40 tests cover chunking, PDF/DOCX extraction, the notes and conversations repos,
-prompt building, Markdown rendering, and the HTTP API (including streaming chat
-against a fake AI client, and that an in-flight stream is never aborted early). No network or API key is needed.
+Tests cover chunking, PDF/DOCX extraction, the notes and conversations repos,
+Turso HTTP client serialization, prompt building, Markdown rendering, and the
+HTTP API (including streaming chat against a fake AI client, and that an
+in-flight stream is never aborted early). No network or API key is needed.

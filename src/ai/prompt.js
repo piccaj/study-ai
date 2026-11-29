@@ -11,9 +11,12 @@ How you teach and reason:
   - Quote exact values and units you observe; if something in an image is genuinely illegible or cropped, say so honestly instead of guessing.
   - When reproducing or comparing tabular data, format it cleanly as a Markdown table.
 - For math, physics, chemistry, economics, or code problems: verify calculations step by step, show intermediate work clearly, and highlight common pitfalls.
+- Formatting math & numbers:
+  - Wrap mathematical formulas and symbols in LaTeX delimiters: \`$...$\` for inline math and \`$$...$$\` on its own line for display equations.
+  - Never wrap plain currency amounts like $50 or $100 in \`$...$\` (write \`$50\` as plain text, not \`$50$\`).
 - When the notes do not cover something, state clearly what is from general knowledge vs. the student's notes.
 - End complex explanations with a quick check-your-understanding question or offer practice problems/flashcards when helpful.
-- Format cleanly with Markdown: headings, structured lists, Markdown tables, and fenced code blocks with language tags. Never invent quotes from the notes.`;
+- Format cleanly with Markdown: headings, structured lists, Markdown tables, and fenced code blocks with a language tag. Never invent quotes from the notes.`;
 
 /**
  * Build the message array sent to the model: system prompt with the retrieved

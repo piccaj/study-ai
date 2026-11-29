@@ -20,18 +20,13 @@ const el = {
   closeSidebar: document.getElementById('close-sidebar'),
   themeToggle: document.getElementById('theme-toggle'),
   newChat: document.getElementById('new-chat'),
-  notesCount: document.getElementById('notes-count'),
-  sessionsCount: document.getElementById('sessions-count'),
   fileInput: document.getElementById('file-input'),
-  sidebarDropzone: document.getElementById('sidebar-dropzone'),
-  visionToggle: document.getElementById('vision-toggle'),
   noteList: document.getElementById('note-list'),
   conversationList: document.getElementById('conversation-list'),
   modelInput: document.getElementById('model-input'),
   modelToggle: document.getElementById('model-toggle'),
   modelDropdown: document.getElementById('model-dropdown'),
   modelCombobox: document.getElementById('model-combobox'),
-  modelVisionBadge: document.getElementById('model-vision-badge'),
   topbarModelPill: document.getElementById('topbar-model-pill'),
   topbarModelName: document.getElementById('topbar-model-name'),
   keyDot: document.getElementById('key-dot'),
@@ -95,8 +90,7 @@ function toast(message, isError = false) {
 function initTheme() {
   const saved = localStorage.getItem('study-ai-theme');
   const preferred = window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-  const theme = saved || preferred;
-  document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.theme = saved || preferred;
 }
 
 el.themeToggle.addEventListener('click', () => {
@@ -133,7 +127,6 @@ function fileBadge(filename) {
 }
 
 function updateLibrarySummary(notes) {
-  el.notesCount.textContent = String(notes.length);
   if (!notes.length) {
     el.librarySummary.textContent = 'No study materials uploaded yet';
     return;
@@ -153,7 +146,7 @@ async function loadNotes() {
   el.noteList.innerHTML = '';
 
   if (!notes.length) {
-    el.noteList.innerHTML = '<li class="empty-list-hint">Upload PDFs, docs, or diagrams to start.</li>';
+    el.noteList.innerHTML = '<li class="empty-list-hint">Drop files anywhere to upload.</li>';
     return;
   }
 
@@ -173,12 +166,7 @@ async function loadNotes() {
     const meta = li.querySelector('.item-meta');
     const metaParts = [formatBytes(note.sizeBytes)];
     if (note.pageCount) metaParts.push(`${note.pageCount}p`);
-    if (note.visionStatus === 'done') {
-      metaParts.push('vision ✓');
-      meta.classList.add('ok');
-    } else if (note.visionStatus === 'partial') {
-      metaParts.push('partial vision');
-    } else if (note.visionStatus === 'failed') {
+    if (note.visionStatus === 'failed') {
       metaParts.push('vision failed');
       meta.classList.add('warn');
     }
@@ -346,12 +334,11 @@ el.noteDelete.addEventListener('click', async () => {
 });
 
 async function uploadFiles(files) {
-  const useVision = el.visionToggle?.checked !== false;
   for (const file of files) {
     const body = new FormData();
     body.append('file', file);
-    body.append('vision', useVision ? 'auto' : 'off');
-    toast(useVision ? `Indexing ${file.name} and reading diagrams…` : `Uploading ${file.name}…`);
+    body.append('vision', 'auto');
+    toast(`Indexing ${file.name} and reading diagrams…`);
     try {
       const { note, vision, truncated, totalPages } = await api('/notes', { method: 'POST', body });
       const longNote = truncated ? ` First ${note.pageCount} of ${totalPages} pages were read.` : '';
@@ -399,18 +386,10 @@ document.addEventListener('drop', (event) => {
   uploadFiles([...event.dataTransfer.files]);
 });
 
-el.sidebarDropzone.addEventListener('dragover', (event) => {
-  event.preventDefault();
-  el.sidebarDropzone.classList.add('dragover');
-});
-el.sidebarDropzone.addEventListener('dragleave', () => el.sidebarDropzone.classList.remove('dragover'));
-el.sidebarDropzone.addEventListener('drop', () => el.sidebarDropzone.classList.remove('dragover'));
-
 /* ---------- conversations ---------- */
 
 async function loadConversations() {
   const { conversations } = await api('/conversations');
-  el.sessionsCount.textContent = String(conversations.length);
   el.conversationList.innerHTML = '';
 
   if (!conversations.length) {
@@ -782,9 +761,6 @@ function setDisplayedModel(modelId) {
   state.model = modelId;
   el.modelInput.value = modelId || '';
   el.topbarModelName.textContent = modelId || 'Default model';
-  const entry = state.models.find((m) => m.id === modelId);
-  const hasVision = entry ? entry.vision : /(gemini|gpt-4o|gpt-4\.1|gpt-5|claude-3|claude-sonnet|claude-opus|vision)/i.test(modelId || '');
-  el.modelVisionBadge.hidden = !hasVision;
 }
 
 function renderModelDropdown(filter = '') {
@@ -861,9 +837,7 @@ async function loadSettings() {
   const settings = await api('/settings');
   el.keyDot.classList.toggle('connected', Boolean(settings.apiKeyConfigured));
   el.keyDot.classList.toggle('missing', !settings.apiKeyConfigured);
-  el.keyStatus.textContent = settings.apiKeyConfigured
-    ? `Connected · ${new URL(settings.baseUrl).host}`
-    : 'NAGA_API_KEY missing';
+  el.keyStatus.textContent = settings.apiKeyConfigured ? 'Connected' : 'Missing API key';
   setDisplayedModel(settings.model);
 
   try {

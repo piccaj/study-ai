@@ -599,6 +599,380 @@ function sourceChip(source) {
   return chip;
 }
 
+/* ---------- interactive quiz widget ---------- */
+
+function restoreLatexControlChars(value) {
+  return String(value ?? '')
+    .replace(/\f/g, '\\f')
+    .replace(/\u0008/g, '\\b')
+    .replace(/\t(?=[a-zA-Z])/g, '\\t')
+    .replace(/\r(?=[a-zA-Z])/g, '\\r');
+}
+
+function tryParseQuiz(raw) {
+  const cleaned = String(raw ?? '')
+    .trim()
+    .replace(/,\s*([\]}])/g, '$1');
+  if (!cleaned.startsWith('{')) return null;
+
+  let parsed = null;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    try {
+      const escaped = cleaned.replace(/\\([^"\\/bfnrtu])/g, '\\\\$1');
+      parsed = JSON.parse(escaped);
+    } catch {
+      return null;
+    }
+  }
+
+  if (!parsed || !Array.isArray(parsed.questions) || !parsed.questions.length) return null;
+
+  const questions = parsed.questions
+    .filter((q) => q && typeof q.question === 'string' && q.question.trim())
+    .map((q) => {
+      const options = Array.isArray(q.options)
+        ? q.options.map((o) => restoreLatexControlChars(String(o)))
+        : null;
+      let answer = q.answer;
+      if (options && options.length) {
+        if (typeof answer === 'string') {
+          const letter = answer.trim().match(/^([A-Za-z])$/);
+          if (letter) {
+            const idx = letter[1].toUpperCase().charCodeAt(0) - 65;
+            if (idx >= 0 && idx < options.length) answer = idx;
+          } else {
+            const idx = options.findIndex((o) => o.trim() === answer.trim());
+            answer = idx >= 0 ? idx : 0;
+          }
+        }
+        answer = Number.isInteger(answer) && answer >= 0 && answer < options.length ? answer : 0;
+      } else {
+        answer = restoreLatexControlChars(String(answer ?? ''));
+      }
+      return {
+        question: restoreLatexControlChars(q.question),
+        options,
+        answer,
+        explanation: restoreLatexControlChars(q.explanation ?? ''),
+      };
+    });
+
+  if (!questions.length) return null;
+  return {
+    title: restoreLatexControlChars(parsed.title || 'Practice Quiz'),
+    questions,
+  };
+}
+
+function buildQuizBuildingCard(rawText) {
+  const count = (String(rawText ?? '').match(/"question"\s*:/g) || []).length;
+  const card = document.createElement('div');
+  card.className = 'quiz-building';
+  card.innerHTML = `
+    <div class="quiz-building-left">
+      <div class="thinking-dots"><span></span><span></span><span></span></div>
+      <span>Building interactive quiz…</span>
+    </div>
+    <span class="quiz-building-count">${count ? `${count} question${count === 1 ? '' : 's'} drafted` : 'Preparing questions'}</span>`;
+  return card;
+}
+
+function buildQuizCard(quiz) {
+  const total = quiz.questions.length;
+  const quizState = {
+    index: 0,
+    showSummary: false,
+    // answers[i] = { selected: number | string, correct: boolean }
+    answers: new Array(total).fill(null),
+  };
+
+  const card = document.createElement('div');
+  card.className = 'quiz-card';
+
+  const renderInlineMd = (text) => {
+    const span = document.createElement('span');
+    span.innerHTML = renderMarkdown(text);
+    if (span.children.length === 1 && span.firstElementChild.tagName === 'P') {
+      span.innerHTML = span.firstElementChild.innerHTML;
+    }
+    renderMathIn(span);
+    return span;
+  };
+
+  function scoreCount() {
+    let right = 0;
+    let answered = 0;
+    for (const a of quizState.answers) {
+      if (a) {
+        answered += 1;
+        if (a.correct) right += 1;
+      }
+    }
+    return { right, answered };
+  }
+
+  function render() {
+    const { right, answered } = scoreCount();
+    const pct = total ? Math.round((answered / total) * 100) : 0;
+
+    card.innerHTML = `
+      <header class="quiz-head">
+        <div class="quiz-title-group">
+          <span class="quiz-badge-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 11l3 3L22 4" />
+              <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+            </svg>
+          </span>
+          <h4 class="quiz-title"></h4>
+        </div>
+        <div class="quiz-head-right">
+          <span class="quiz-score-pill">${right} / ${answered || total}</span>
+          <button type="button" class="quiz-reset-btn">Reset</button>
+        </div>
+      </header>
+      <div class="quiz-progress-track"><div class="quiz-progress-fill" style="width:${pct}%"></div></div>
+      <div class="quiz-content-slot"></div>
+      <footer class="quiz-foot">
+        <div class="quiz-dots"></div>
+        <div class="quiz-nav-btns">
+          <button type="button" class="secondary-btn quiz-prev">Prev</button>
+          <button type="button" class="primary-btn quiz-next"></button>
+        </div>
+      </footer>`;
+
+    card.querySelector('.quiz-title').textContent = quiz.title;
+    card.querySelector('.quiz-reset-btn').addEventListener('click', () => {
+      quizState.index = 0;
+      quizState.showSummary = false;
+      quizState.answers = new Array(total).fill(null);
+      render();
+    });
+
+    const dotsWrap = card.querySelector('.quiz-dots');
+    quiz.questions.forEach((_, idx) => {
+      const dot = document.createElement('button');
+      dot.type = 'button';
+      dot.className = 'quiz-dot-btn';
+      dot.textContent = String(idx + 1);
+      if (!quizState.showSummary && idx === quizState.index) dot.classList.add('active');
+      const ans = quizState.answers[idx];
+      if (ans) dot.classList.add(ans.correct ? 'correct' : 'wrong');
+      dot.addEventListener('click', () => {
+        quizState.showSummary = false;
+        quizState.index = idx;
+        render();
+      });
+      dotsWrap.append(dot);
+    });
+
+    const slot = card.querySelector('.quiz-content-slot');
+    const prevBtn = card.querySelector('.quiz-prev');
+    const nextBtn = card.querySelector('.quiz-next');
+
+    if (quizState.showSummary) {
+      const finalPct = total ? Math.round((right / total) * 100) : 0;
+      const missed = quiz.questions
+        .map((q, i) => ({ q, i, a: quizState.answers[i] }))
+        .filter((x) => !x.a || !x.a.correct);
+
+      slot.innerHTML = `
+        <div class="quiz-summary">
+          <div class="quiz-summary-score">${right} / ${total} (${finalPct}%)</div>
+          <p class="quiz-summary-sub">${
+            finalPct === 100
+              ? 'Perfect score — you nailed every question.'
+              : missed.length === 1
+                ? '1 question to review.'
+                : `${missed.length} questions to review.`
+          }</p>
+          <div class="quiz-summary-actions">
+            ${missed.length ? '<button type="button" class="secondary-btn quiz-review-missed">Review missed</button>' : ''}
+            ${missed.length ? '<button type="button" class="primary-btn quiz-ask-tutor">Explain missed questions</button>' : ''}
+            <button type="button" class="secondary-btn quiz-retake">Retake quiz</button>
+          </div>
+        </div>`;
+
+      prevBtn.disabled = false;
+      prevBtn.addEventListener('click', () => {
+        quizState.showSummary = false;
+        quizState.index = total - 1;
+        render();
+      });
+      nextBtn.hidden = true;
+
+      slot.querySelector('.quiz-review-missed')?.addEventListener('click', () => {
+        quizState.showSummary = false;
+        quizState.index = missed[0].i;
+        render();
+      });
+      slot.querySelector('.quiz-retake')?.addEventListener('click', () => {
+        quizState.index = 0;
+        quizState.showSummary = false;
+        quizState.answers = new Array(total).fill(null);
+        render();
+      });
+      slot.querySelector('.quiz-ask-tutor')?.addEventListener('click', () => {
+        const list = missed.map((m) => `${m.i + 1}. ${m.q.question}`).join('\n');
+        sendMessage(`Please walk me through why I missed these quiz questions step by step:\n${list}`);
+      });
+      return;
+    }
+
+    const q = quiz.questions[quizState.index];
+    const currentAns = quizState.answers[quizState.index];
+    const body = document.createElement('div');
+    body.className = 'quiz-body';
+
+    const meta = document.createElement('div');
+    meta.className = 'quiz-q-meta';
+    meta.textContent = `Question ${quizState.index + 1} of ${total}`;
+    body.append(meta);
+
+    const qEl = document.createElement('div');
+    qEl.className = 'quiz-question';
+    qEl.append(renderInlineMd(q.question));
+    body.append(qEl);
+
+    if (q.options && q.options.length) {
+      const optsWrap = document.createElement('div');
+      optsWrap.className = 'quiz-options';
+      q.options.forEach((optText, optIdx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'quiz-opt';
+        const key = String.fromCharCode(65 + optIdx);
+
+        const keySpan = document.createElement('span');
+        keySpan.className = 'quiz-opt-key';
+        keySpan.textContent = key;
+
+        const textSpan = document.createElement('span');
+        textSpan.className = 'quiz-opt-text';
+        textSpan.append(renderInlineMd(optText));
+
+        if (currentAns) {
+          btn.disabled = true;
+          if (optIdx === q.answer) {
+            btn.classList.add('correct');
+            keySpan.textContent = '✓';
+          } else if (optIdx === currentAns.selected) {
+            btn.classList.add('wrong');
+            keySpan.textContent = '✕';
+          }
+        } else {
+          btn.addEventListener('click', () => {
+            quizState.answers[quizState.index] = {
+              selected: optIdx,
+              correct: optIdx === q.answer,
+            };
+            render();
+          });
+        }
+
+        btn.append(keySpan, textSpan);
+        optsWrap.append(btn);
+      });
+      body.append(optsWrap);
+    } else {
+      const freeBox = document.createElement('div');
+      freeBox.className = 'quiz-free-box';
+      const row = document.createElement('div');
+      row.className = 'quiz-free-row';
+      const input = document.createElement('input');
+      input.className = 'quiz-free-input';
+      input.placeholder = 'Type your answer…';
+      input.value = currentAns?.selected ?? '';
+      input.disabled = Boolean(currentAns);
+      const checkBtn = document.createElement('button');
+      checkBtn.type = 'button';
+      checkBtn.className = 'secondary-btn';
+      checkBtn.textContent = currentAns ? 'Checked' : 'Check answer';
+      checkBtn.disabled = Boolean(currentAns);
+      checkBtn.addEventListener('click', () => {
+        quizState.answers[quizState.index] = {
+          selected: input.value.trim(),
+          correct: true,
+          revealed: true,
+        };
+        render();
+      });
+      row.append(input, checkBtn);
+      freeBox.append(row);
+
+      if (currentAns) {
+        const selfRow = document.createElement('div');
+        selfRow.className = 'quiz-self-grade';
+        const rightBtn = document.createElement('button');
+        rightBtn.type = 'button';
+        rightBtn.className = 'secondary-btn';
+        rightBtn.textContent = 'Got it right';
+        rightBtn.addEventListener('click', () => {
+          quizState.answers[quizState.index] = { ...currentAns, correct: true };
+          render();
+        });
+        const wrongBtn = document.createElement('button');
+        wrongBtn.type = 'button';
+        wrongBtn.className = 'secondary-btn';
+        wrongBtn.textContent = 'Need review';
+        wrongBtn.addEventListener('click', () => {
+          quizState.answers[quizState.index] = { ...currentAns, correct: false };
+          render();
+        });
+        selfRow.append(rightBtn, wrongBtn);
+        freeBox.append(selfRow);
+      }
+      body.append(freeBox);
+    }
+
+    if (currentAns) {
+      const exp = document.createElement('div');
+      exp.className = `quiz-explanation ${currentAns.correct ? 'is-correct' : 'is-wrong'}`;
+      const label = document.createElement('span');
+      label.className = 'quiz-exp-label';
+      if (q.options?.length) {
+        label.textContent = currentAns.correct
+          ? 'Correct!'
+          : `Not quite — correct answer is ${String.fromCharCode(65 + q.answer)}`;
+      } else {
+        label.textContent = `Expected answer: ${q.answer}`;
+      }
+      exp.append(label);
+      if (q.explanation) {
+        const expText = document.createElement('div');
+        expText.innerHTML = renderMarkdown(q.explanation);
+        renderMathIn(expText);
+        exp.append(expText);
+      }
+      body.append(exp);
+    }
+
+    slot.append(body);
+
+    prevBtn.disabled = quizState.index === 0;
+    prevBtn.addEventListener('click', () => {
+      quizState.index -= 1;
+      render();
+    });
+
+    const isLast = quizState.index === total - 1;
+    nextBtn.textContent = isLast ? 'See results' : 'Next';
+    nextBtn.addEventListener('click', () => {
+      if (isLast) {
+        quizState.showSummary = true;
+      } else {
+        quizState.index += 1;
+      }
+      render();
+    });
+  }
+
+  render();
+  return card;
+}
+
 function renderMathIn(container) {
   if (!window.katex) return;
   for (const node of container.querySelectorAll('.math-inline:not([data-rendered]), .math-display:not([data-rendered])')) {
@@ -624,6 +998,17 @@ function enhanceRichContent(container) {
   for (const pre of container.querySelectorAll('pre')) {
     if (pre.parentElement?.classList.contains('code-block-wrap')) continue;
     const code = pre.querySelector('code');
+    if (code?.classList.contains('language-quiz')) {
+      if (code.dataset.open === '1') {
+        pre.replaceWith(buildQuizBuildingCard(code.textContent));
+        continue;
+      }
+      const quiz = tryParseQuiz(code.textContent);
+      if (quiz) {
+        pre.replaceWith(buildQuizCard(quiz));
+        continue;
+      }
+    }
     const langMatch = code?.className.match(/language-([\w-]+)/);
     const wrap = document.createElement('div');
     wrap.className = 'code-block-wrap';
@@ -648,7 +1033,7 @@ window.addEventListener('load', () => renderMathIn(document));
 
 /**
  * Incrementally patch rendered Markdown blocks so completed paragraphs, math,
- * and tables never flash/reflow while streaming, and new blocks animate in.
+ * quizzes, and tables never flash/reflow while streaming, and new blocks animate in.
  */
 function patchMarkdownDom(container, html, isStreaming) {
   const tpl = document.createElement('template');
@@ -669,18 +1054,22 @@ function patchMarkdownDom(container, html, isStreaming) {
       continue;
     }
 
-    nextEl.dataset.blockSig = sig;
-    if (!existing) nextEl.classList.add('stream-block-in');
-    if (isStreaming && i === incoming.length - 1) nextEl.classList.add('stream-active');
-    enhanceRichContent(nextEl);
-    if (nextEl.matches?.('.math-inline, .math-display')) renderMathIn(nextEl.parentElement ?? container);
+    const holder = document.createElement('div');
+    holder.append(nextEl);
+    enhanceRichContent(holder);
+    const renderedEl = holder.firstElementChild;
+    renderedEl.dataset.blockSig = sig;
+    if (!existing) renderedEl.classList.add('stream-block-in');
+    if (isStreaming && i === incoming.length - 1 && !renderedEl.classList.contains('quiz-card')) {
+      renderedEl.classList.add('stream-active');
+    }
 
     if (existing) {
-      existing.replaceWith(nextEl);
+      existing.replaceWith(renderedEl);
     } else {
-      container.append(nextEl);
+      container.append(renderedEl);
     }
-    renderMathIn(nextEl);
+    renderMathIn(renderedEl);
   }
 }
 

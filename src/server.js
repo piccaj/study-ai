@@ -35,7 +35,7 @@ export function createApp({
 
   const app = express();
   app.locals.db = db;
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '16mb' }));
 
   app.get('/api/health', (req, res) => {
     res.json({ ok: true, apiKeyConfigured: ai.configured });

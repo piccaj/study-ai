@@ -1,6 +1,6 @@
-const DEFAULT_SCALE = 1.6;
+const DEFAULT_SCALE = 2.0;
 const DEFAULT_MAX_PAGES = 20;
-const MAX_EDGE = 1600;
+const MAX_EDGE = 2048;
 
 /** How many pages of a PDF may be described, from `MAX_PDF_PAGES`. */
 export function pageLimit() {
@@ -37,7 +37,7 @@ export async function renderPdfPages(buffer, { maxPages = pageLimit(), scale = D
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       await page.render({ canvasContext: ctx, viewport, canvas }).promise;
-      const data = await canvas.encode('jpeg', 82);
+      const data = await canvas.encode('jpeg', 88);
       pages.push({ idx: pages.length, mime: 'image/jpeg', width: canvas.width, height: canvas.height, data });
       page.cleanup();
     }
@@ -56,4 +56,3 @@ export async function loadImagePage(buffer, mime) {
   const mimeType = mime && mime.startsWith('image/') ? mime : 'image/png';
   return { pages: [{ idx: 0, mime: mimeType, width, height, data: Buffer.from(buffer) }], totalPages: 1, truncated: false };
 }
-

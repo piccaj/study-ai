@@ -599,6 +599,20 @@ function sourceChip(source) {
   return chip;
 }
 
+function renderMathIn(container) {
+  if (!window.katex) return;
+  for (const node of container.querySelectorAll('.math-inline:not([data-rendered]), .math-display:not([data-rendered])')) {
+    const tex = node.dataset.tex ?? '';
+    const displayMode = node.classList.contains('math-display');
+    try {
+      window.katex.render(tex, node, { displayMode, throwOnError: false });
+      node.dataset.rendered = '1';
+    } catch {
+      /* keep readable fallback */
+    }
+  }
+}
+
 function enhanceRichContent(container) {
   for (const table of container.querySelectorAll('table')) {
     if (table.parentElement?.classList.contains('table-scroll')) continue;
@@ -627,6 +641,153 @@ function enhanceRichContent(container) {
     pre.replaceWith(wrap);
     wrap.append(head, pre);
   }
+  renderMathIn(container);
+}
+
+window.addEventListener('load', () => renderMathIn(document));
+
+/**
+ * Incrementally patch rendered Markdown blocks so completed paragraphs, math,
+ * and tables never flash/reflow while streaming, and new blocks animate in.
+ */
+function patchMarkdownDom(container, html, isStreaming) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  const incoming = [...tpl.content.children];
+
+  while (container.children.length > incoming.length) {
+    container.lastElementChild.remove();
+  }
+
+  for (let i = 0; i < incoming.length; i += 1) {
+    const nextEl = incoming[i];
+    const sig = nextEl.outerHTML;
+    const existing = container.children[i];
+
+    if (existing && existing.dataset.blockSig === sig) {
+      existing.classList.toggle('stream-active', isStreaming && i === incoming.length - 1);
+      continue;
+    }
+
+    nextEl.dataset.blockSig = sig;
+    if (!existing) nextEl.classList.add('stream-block-in');
+    if (isStreaming && i === incoming.length - 1) nextEl.classList.add('stream-active');
+    enhanceRichContent(nextEl);
+    if (nextEl.matches?.('.math-inline, .math-display')) renderMathIn(nextEl.parentElement ?? container);
+
+    if (existing) {
+      existing.replaceWith(nextEl);
+    } else {
+      container.append(nextEl);
+    }
+    renderMathIn(nextEl);
+  }
+}
+
+/**
+ * Hold back revealing incomplete inline/display LaTeX syntax mid-token so raw
+ * `$...` or `\frac` does not flash on screen while streaming.
+ */
+function safeRevealLength(target, candidateLen, streamEnded) {
+  if (streamEnded || candidateLen >= target.length) return target.length;
+  const slice = target.slice(0, candidateLen);
+  const lastDouble = slice.lastIndexOf('$$');
+  const openDouble = (slice.match(/\$\$/g) || []).length % 2 === 1;
+  if (openDouble && target.length - lastDouble < 180) {
+    return lastDouble;
+  }
+  const tail = slice.slice(Math.max(0, lastDouble + 2));
+  const lineStart = tail.lastIndexOf('\n') + 1;
+  const currentLine = tail.slice(lineStart);
+  const unescapedDollars = currentLine.match(/(^|[^\\])\$/g) || [];
+  if (unescapedDollars.length % 2 === 1) {
+    const idx = slice.lastIndexOf('$');
+    if (idx !== -1 && target.length - idx < 120) return idx;
+  }
+  return candidateLen;
+}
+
+function isNearBottom() {
+  return el.messages.scrollHeight - el.messages.scrollTop - el.messages.clientHeight < 140;
+}
+
+function createStreamAnimator(reply) {
+  let target = '';
+  let shown = 0;
+  let ended = false;
+  let aborted = false;
+  let rafId = null;
+  let onComplete = null;
+
+  function renderSlice(len, streaming) {
+    const text = target.slice(0, len);
+    if (!text) return;
+    patchMarkdownDom(reply.body, renderMarkdown(text), streaming);
+    reply.setRaw(text);
+    if (isNearBottom()) {
+      el.messages.scrollTop = el.messages.scrollHeight;
+    }
+  }
+
+  function step() {
+    rafId = null;
+    if (aborted) return;
+
+    const remaining = target.length - shown;
+    if (remaining > 0) {
+      const rate = remaining > 140 ? Math.ceil(remaining / 7) : remaining > 35 ? Math.ceil(remaining / 11) : 2;
+      let next = Math.min(target.length, shown + rate);
+      if (next < target.length && rate <= 6) {
+        const boundary = target.slice(next, next + 5).search(/[\s.,!?;:\n]/);
+        if (boundary > 0) next += boundary;
+      }
+      const safe = safeRevealLength(target, next, ended);
+      if (safe > shown) {
+        shown = safe;
+        renderSlice(shown, true);
+      } else if (ended) {
+        shown = target.length;
+        renderSlice(shown, true);
+      }
+    }
+
+    if (shown < target.length || !ended) {
+      rafId = requestAnimationFrame(step);
+    } else {
+      reply.wrapper.classList.remove('streaming');
+      for (const node of reply.body.querySelectorAll('.stream-active')) {
+        node.classList.remove('stream-active');
+      }
+      onComplete?.();
+    }
+  }
+
+  return {
+    push(chunk) {
+      target += chunk;
+      if (!rafId && !aborted) rafId = requestAnimationFrame(step);
+    },
+    finish(finalFallback) {
+      if (!target && finalFallback) target = finalFallback;
+      ended = true;
+      return new Promise((resolve) => {
+        if (aborted) {
+          resolve();
+          return;
+        }
+        onComplete = resolve;
+        if (!rafId) rafId = requestAnimationFrame(step);
+      });
+    },
+    abort() {
+      aborted = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      reply.wrapper.classList.remove('streaming');
+      for (const node of reply.body.querySelectorAll('.stream-active')) {
+        node.classList.remove('stream-active');
+      }
+    },
+  };
 }
 
 async function sendMessage(text) {
@@ -647,7 +808,14 @@ async function sendMessage(text) {
   const displayQuestion = trimmed || 'Analyze the attached image(s).';
   appendMessage('user', displayQuestion, { attachments: images });
   const reply = appendMessage('assistant', '');
-  reply.body.innerHTML = '<div class="thinking-dots" aria-label="Thinking"><span></span><span></span><span></span></div>';
+  reply.wrapper.classList.add('streaming');
+  reply.body.innerHTML = `
+    <div class="thinking-pill" aria-label="Thinking">
+      <div class="thinking-dots"><span></span><span></span><span></span></div>
+      <span>Analyzing notes…</span>
+    </div>`;
+
+  const animator = createStreamAnimator(reply);
 
   try {
     const response = await fetch('/api/chat', {
@@ -669,7 +837,7 @@ async function sendMessage(text) {
 
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = '';
-    let answer = '';
+    let gotFirstDelta = false;
 
     while (true) {
       const { value, done } = await reader.read();
@@ -692,17 +860,16 @@ async function sendMessage(text) {
           reply.metaActions.hidden = false;
           if (isNew) loadConversations();
         } else if (event === 'delta') {
-          if (!answer) reply.body.classList.add('cursor');
-          answer += data.text;
-          reply.body.innerHTML = renderMarkdown(answer);
-          enhanceRichContent(reply.body);
-          reply.setRaw(answer);
-          el.messages.scrollTop = el.messages.scrollHeight;
+          if (!gotFirstDelta) {
+            gotFirstDelta = true;
+            reply.body.innerHTML = '';
+          }
+          animator.push(data.text);
         } else if (event === 'done') {
-          const finalAnswer = answer || data.message?.content || '';
-          reply.body.innerHTML = renderMarkdown(finalAnswer);
-          enhanceRichContent(reply.body);
-          reply.setRaw(finalAnswer);
+          if (!gotFirstDelta && data.message?.content) {
+            reply.body.innerHTML = '';
+          }
+          await animator.finish(data.message?.content || '');
           reply.metaActions.hidden = false;
           if (data.message?.content) loadConversations();
         } else if (event === 'error') {
@@ -711,6 +878,7 @@ async function sendMessage(text) {
       }
     }
   } catch (error) {
+    animator.abort();
     if (error.name === 'AbortError') {
       toast('Generation stopped.');
     } else {
@@ -718,7 +886,7 @@ async function sendMessage(text) {
       toast(error.message, true);
     }
   } finally {
-    reply.body.classList.remove('cursor');
+    reply.wrapper.classList.remove('streaming');
     state.sending = false;
     state.abortController = null;
     el.stopStream.hidden = true;

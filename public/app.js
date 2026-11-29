@@ -1026,6 +1026,18 @@ function enhanceRichContent(container) {
     pre.replaceWith(wrap);
     wrap.append(head, pre);
   }
+  for (const chip of container.querySelectorAll('.followup-chip:not([data-bound])')) {
+    chip.dataset.bound = '1';
+    chip.insertAdjacentHTML(
+      'afterbegin',
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>',
+    );
+    chip.addEventListener('click', () => {
+      const query = (chip.dataset.query || chip.textContent || '').trim();
+      if (!query || state.sending) return;
+      sendMessage(query);
+    });
+  }
   renderMathIn(container);
 }
 
@@ -1074,12 +1086,22 @@ function patchMarkdownDom(container, html, isStreaming) {
 }
 
 /**
- * Hold back revealing incomplete inline/display LaTeX syntax mid-token so raw
- * `$...` or `\frac` does not flash on screen while streaming.
+ * Hold back revealing incomplete inline/display LaTeX or <FollowUp .../> tags
+ * mid-token so raw syntax does not flash on screen while streaming.
  */
 function safeRevealLength(target, candidateLen, streamEnded) {
   if (streamEnded || candidateLen >= target.length) return target.length;
   const slice = target.slice(0, candidateLen);
+  const partialFollowUp = slice.match(/<F(?:o(?:l(?:l(?:o(?:w(?:U(?:p)?)?)?)?)?)?)?$/);
+  if (partialFollowUp && target.length - partialFollowUp.index < 500) {
+    return partialFollowUp.index;
+  }
+  const lastFollowUp = slice.lastIndexOf('<FollowUp');
+  if (lastFollowUp !== -1 && slice.indexOf('/>', lastFollowUp) === -1) {
+    const closeIdx = target.indexOf('/>', lastFollowUp);
+    if (closeIdx !== -1) return closeIdx + 2;
+    if (target.length - lastFollowUp < 500) return lastFollowUp;
+  }
   const lastDouble = slice.lastIndexOf('$$');
   const openDouble = (slice.match(/\$\$/g) || []).length % 2 === 1;
   if (openDouble && target.length - lastDouble < 180) {

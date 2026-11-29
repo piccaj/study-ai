@@ -5,10 +5,10 @@ import { DEFAULT_VISION_MODEL } from '../notes/vision.js';
 export function settingsRouter({ settings, ai }) {
   const router = express.Router();
 
-  router.get('/', (req, res) => {
+  router.get('/', async (req, res) => {
     res.json({
-      model: settings.get('model', process.env.NAGA_MODEL || DEFAULT_MODEL),
-      visionModel: settings.get('visionModel', process.env.NAGA_VISION_MODEL || DEFAULT_VISION_MODEL),
+      model: await settings.get('model', process.env.NAGA_MODEL || DEFAULT_MODEL),
+      visionModel: await settings.get('visionModel', process.env.NAGA_VISION_MODEL || DEFAULT_VISION_MODEL),
       apiKeyConfigured: ai.configured,
       baseUrl: process.env.NAGA_BASE_URL || 'https://api.naga.ac/v1',
     });
@@ -30,10 +30,10 @@ export function settingsRouter({ settings, ai }) {
     if (!Object.keys(updates).length) {
       return res.status(400).json({ error: 'Provide a model or visionModel to update.' });
     }
-    for (const [key, value] of Object.entries(updates)) settings.set(key, value);
+    for (const [key, value] of Object.entries(updates)) await settings.set(key, value);
     res.json({
-      model: settings.get('model', process.env.NAGA_MODEL || DEFAULT_MODEL),
-      visionModel: settings.get('visionModel', process.env.NAGA_VISION_MODEL || DEFAULT_VISION_MODEL),
+      model: await settings.get('model', process.env.NAGA_MODEL || DEFAULT_MODEL),
+      visionModel: await settings.get('visionModel', process.env.NAGA_VISION_MODEL || DEFAULT_VISION_MODEL),
     });
   });
 

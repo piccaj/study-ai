@@ -11,9 +11,9 @@ function setup() {
   return { db, notes: createNotesRepo(db), conversations: createConversationsRepo(db) };
 }
 
-test('notes are created, listed and deleted', () => {
+test('notes are created, listed and deleted', async () => {
   const { notes } = setup();
-  const note = notes.create({
+  const note = await notes.create({
     title: 'Cell Biology',
     filename: 'cell.txt',
     mimetype: 'text/plain',
@@ -23,24 +23,24 @@ test('notes are created, listed and deleted', () => {
 
   assert.equal(note.title, 'Cell Biology');
   assert.equal(note.charCount, 'The nucleus stores DNA.'.length);
-  assert.equal(notes.list().length, 1);
-  assert.equal(notes.get(note.id).content, 'The nucleus stores DNA.');
+  assert.equal((await notes.list()).length, 1);
+  assert.equal((await notes.get(note.id)).content, 'The nucleus stores DNA.');
 
-  assert.equal(notes.remove(note.id), true);
-  assert.equal(notes.list().length, 0);
-  assert.equal(notes.get(note.id), null);
+  assert.equal(await notes.remove(note.id), true);
+  assert.equal((await notes.list()).length, 0);
+  assert.equal(await notes.get(note.id), null);
 });
 
-test('full-text search finds the note holding the term', () => {
+test('full-text search finds the note holding the term', async () => {
   const { notes } = setup();
-  const bio = notes.create({
+  const bio = await notes.create({
     title: 'Biology',
     filename: 'bio.txt',
     mimetype: 'text/plain',
     buffer: buffer('Glycolysis splits glucose into pyruvate.'),
     content: 'Glycolysis splits glucose into pyruvate.',
   });
-  notes.create({
+  await notes.create({
     title: 'History',
     filename: 'hist.txt',
     mimetype: 'text/plain',
@@ -48,15 +48,15 @@ test('full-text search finds the note holding the term', () => {
     content: 'The treaty was signed in 1648.',
   });
 
-  const results = notes.search('glucose');
+  const results = await notes.search('glucose');
   assert.equal(results.length, 1);
   assert.equal(results[0].noteId, bio.id);
   assert.match(results[0].text, /Glycolysis/);
 });
 
-test('re-indexing replaces old chunks when content changes', () => {
+test('re-indexing replaces old chunks when content changes', async () => {
   const { notes, db } = setup();
-  const note = notes.create({
+  const note = await notes.create({
     title: 'Physics',
     filename: 'phys.txt',
     mimetype: 'text/plain',
@@ -64,35 +64,35 @@ test('re-indexing replaces old chunks when content changes', () => {
     content: 'Newton described gravity.',
   });
 
-  notes.updateContent(note.id, 'Einstein described spacetime curvature.');
-  assert.equal(notes.search('gravity').length, 0);
-  assert.equal(notes.search('spacetime').length, 1);
+  await notes.updateContent(note.id, 'Einstein described spacetime curvature.');
+  assert.equal((await notes.search('gravity')).length, 0);
+  assert.equal((await notes.search('spacetime')).length, 1);
 
-  const chunkCount = db.prepare('SELECT COUNT(*) AS n FROM note_chunks').get().n;
+  const chunkCount = (await db.prepare('SELECT COUNT(*) AS n FROM note_chunks').get()).n;
   assert.equal(chunkCount, 1);
 });
 
-test('deleting a note removes its chunks and search index rows', () => {
+test('deleting a note removes its chunks and search index rows', async () => {
   const { notes, db } = setup();
-  const note = notes.create({
+  const note = await notes.create({
     title: 'Chem',
     filename: 'chem.txt',
     mimetype: 'text/plain',
     buffer: buffer('Covalent bonds share electrons.'),
     content: 'Covalent bonds share electrons.',
   });
-  notes.remove(note.id);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM note_chunks').get().n, 0);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM note_chunks_fts').get().n, 0);
+  await notes.remove(note.id);
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM note_chunks').get()).n, 0);
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM note_chunks_fts').get()).n, 0);
 });
 
-test('conversations keep their messages in order', () => {
+test('conversations keep their messages in order', async () => {
   const { conversations } = setup();
-  const conversation = conversations.create({ title: 'First session', model: 'test/model' });
-  conversations.addMessage(conversation.id, 'user', 'What is entropy?');
-  conversations.addMessage(conversation.id, 'assistant', 'A measure of disorder.');
+  const conversation = await conversations.create({ title: 'First session', model: 'test/model' });
+  await conversations.addMessage(conversation.id, 'user', 'What is entropy?');
+  await conversations.addMessage(conversation.id, 'assistant', 'A measure of disorder.');
 
-  const loaded = conversations.get(conversation.id);
+  const loaded = await conversations.get(conversation.id);
   assert.deepEqual(
     loaded.messages.map((m) => [m.role, m.content]),
     [
@@ -100,17 +100,17 @@ test('conversations keep their messages in order', () => {
       ['assistant', 'A measure of disorder.'],
     ],
   );
-  assert.equal(conversations.list()[0].messageCount, 2);
+  assert.equal((await conversations.list())[0].messageCount, 2);
   assert.deepEqual(
-    conversations.recentMessages(conversation.id, 1).map((m) => m.content),
+    (await conversations.recentMessages(conversation.id, 1)).map((m) => m.content),
     ['A measure of disorder.'],
   );
 });
 
-test('deleting a conversation cascades to its messages', () => {
+test('deleting a conversation cascades to its messages', async () => {
   const { conversations, db } = setup();
-  const conversation = conversations.create({});
-  conversations.addMessage(conversation.id, 'user', 'hi');
-  conversations.remove(conversation.id);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM messages').get().n, 0);
+  const conversation = await conversations.create({});
+  await conversations.addMessage(conversation.id, 'user', 'hi');
+  await conversations.remove(conversation.id);
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM messages').get()).n, 0);
 });

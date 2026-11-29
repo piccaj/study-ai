@@ -1,16 +1,17 @@
 # Agent notes
 
-Study AI: Express + `node:sqlite` backend, dependency-free frontend, NagaAI chat.
+Study AI: Express + `node:sqlite` (or remote Turso via HTTP) backend, dependency-free frontend, NagaAI chat.
 
 ## Commands
 
 - `npm start` — server on `PORT` (default 12000), needs `.env` for `NAGA_API_KEY`
-- `npm test` — 55 tests, no network or API key required
+- `npm test` — unit and API tests, no network or API key required
 - `node --test test/api.test.js` — single file
 
 ## Layout
 
-- `src/db.js` — schema (notes, note_chunks, note_pages, FTS5 index, conversations, messages, settings); `migrate()` adds new `notes` columns to existing databases
+- `src/db.js` — async DB adapter (`node:sqlite` locally, Turso Hrana HTTP when `TURSO_DATABASE_URL` is set), schema (notes, note_chunks, note_pages, FTS5 index, conversations, messages, settings), `initRemote()` / `initLocalSync()` migrations
+- `src/turso.js` — zero-dependency Turso `/v2/pipeline` HTTP client
 - `src/notes/` — `extract.js` (pdfjs, mammoth), `render.js` (PDF page → JPEG, image uploads), `vision.js` (page descriptions), `chunk.js`, `repo.js` (BM25 search)
 - `src/ai/` — `client.js` (OpenAI SDK → NagaAI, `isModelId`, `DEFAULT_MODEL`, `describeImage`), `prompt.js`
 - `src/routes/` — notes, conversations, chat (SSE), settings
@@ -40,13 +41,13 @@ Study AI: Express + `node:sqlite` backend, dependency-free frontend, NagaAI chat
 - NagaAI publishes no benchmark scores; model choice is lineage and price only.
 - The browser automation tool duplicates typed text in the model input; the UI
   rejects it by design, so verify model changes via `curl` instead.
-- `DATA_DIR` defaults to `./data`; delete it to reset notes and sessions.
+- `DATA_DIR` defaults to `./data`; delete it to reset local notes and sessions.
 - The port comes from `PORT`, then `SERVER_PORT`, then 12000. Pterodactyl-style
   panels (Wispbyte) allocate a fixed port and expose it as `SERVER_PORT`, and
   their startup command must bind it explicitly — there is no `PORT` injection.
-- Hosting needs a persistent filesystem for `DATA_DIR`. Render's free tier has
-  none (disks are paid); Wispbyte's free tier does. `node:sqlite` needs Node
-  22.13+ — older images die at boot with `No such built-in module: node:sqlite`.
+- Local SQLite (`DATA_DIR`) needs a persistent filesystem; when `TURSO_DATABASE_URL`
+  and `TURSO_AUTH_TOKEN` are set (e.g. on Render Free), data persists in Turso
+  without a local disk. `node:sqlite` still requires Node 22.13+ at import time.
 - Vision descriptions are appended to `notes.content` as
   `[Page N — visual description]` blocks. `appendPageDescriptions` strips existing
   blocks first, so re-running vision replaces rather than duplicates them — keep

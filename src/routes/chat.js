@@ -16,15 +16,15 @@ export function chatRouter({ ai, conversations, notes, settings }) {
       });
     }
 
-    let conversation = conversationId ? conversations.get(conversationId) : null;
+    let conversation = conversationId ? await conversations.get(conversationId) : null;
     if (conversationId && !conversation) {
       return res.status(404).json({ error: 'Conversation not found.' });
     }
 
-    const model = resolveModel(req.body?.model, conversation, settings);
-    const history = conversation ? conversations.recentMessages(conversation.id) : [];
-    const noteList = notes.list();
-    const excerpts = notes.search(question, 6);
+    const model = await resolveModel(req.body?.model, conversation, settings);
+    const history = conversation ? await conversations.recentMessages(conversation.id) : [];
+    const noteList = await notes.list();
+    const excerpts = await notes.search(question, 6);
     const messages = buildMessages({ question, notes: noteList, excerpts, history });
 
     res.writeHead(200, {
@@ -37,12 +37,12 @@ export function chatRouter({ ai, conversations, notes, settings }) {
 
     try {
       if (!conversation) {
-        conversation = conversations.create({ title: titleFromQuestion(question), model });
+        conversation = await conversations.create({ title: titleFromQuestion(question), model });
       } else if (conversation.model !== model) {
-        conversations.setModel(conversation.id, model);
+        await conversations.setModel(conversation.id, model);
       }
 
-      const userMessage = conversations.addMessage(conversation.id, 'user', question);
+      const userMessage = await conversations.addMessage(conversation.id, 'user', question);
       send('meta', {
         conversationId: conversation.id,
         title: conversation.title,
@@ -63,7 +63,7 @@ export function chatRouter({ ai, conversations, notes, settings }) {
       }
 
       if (!answer.trim()) answer = 'I could not produce an answer for that. Try rephrasing the question.';
-      const assistantMessage = conversations.addMessage(conversation.id, 'assistant', answer);
+      const assistantMessage = await conversations.addMessage(conversation.id, 'assistant', answer);
       send('done', { message: assistantMessage });
       res.end();
     } catch (error) {
@@ -79,7 +79,7 @@ export function chatRouter({ ai, conversations, notes, settings }) {
   return router;
 }
 
-function resolveModel(requested, conversation, settings) {
+async function resolveModel(requested, conversation, settings) {
   if (isModelId(requested)) return requested.trim();
   if (conversation?.model) return conversation.model;
   return settings.get('model', process.env.NAGA_MODEL || DEFAULT_MODEL);

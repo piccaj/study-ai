@@ -2,7 +2,7 @@ services:
   - type: web
     name: study-ai
     runtime: node
-    plan: starter
+    plan: free
     region: oregon
     buildCommand: npm ci
     startCommand: npm start
@@ -10,14 +10,12 @@ services:
     envVars:
       - key: NAGA_API_KEY
         sync: false
-      # SQLite lives here; must match the disk mountPath below.
-      - key: DATA_DIR
-        value: /var/data
+      # Turso (libSQL) persists notes and chats without a paid Render disk.
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
       - key: NAGA_MODEL
         value: google/gemini-3.8-flash
       - key: NAGA_VISION_MODEL
         value: google/gemini-3.8-flash
-    disk:
-      name: study-ai-data
-      mountPath: /var/data
-      sizeGB: 1

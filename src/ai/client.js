@@ -2,17 +2,20 @@ import OpenAI from 'openai';
 
 export const DEFAULT_BASE_URL = 'https://api.naga.ac/v1';
 /**
- * Flash-Lite tier: the full Flash models spend 4-10s before the first token on
- * NagaAI, which reads as a hung UI for short questions. This answers in ~1.5s
- * with comparable study answers. Swap to google/gemini-3.8-flash in Settings
- * when you want the strongest model and do not mind the wait.
+ * Default to a vision-capable Flash model so chat can inspect diagrams,
+ * tables, and attached screenshots natively alongside extracted text.
  */
-export const DEFAULT_MODEL = 'google/gemini-3.5-flash-lite';
+export const DEFAULT_MODEL = 'google/gemini-3.8-flash';
 
 const MODEL_ID = /^[a-z0-9][\w.-]*\/[\w.:-]+$/i;
+const VISION_MODEL_HINT = /(gemini|gpt-4o|gpt-4\.1|gpt-5|claude-3|claude-sonnet|claude-opus|claude-haiku-4|qwen.*vl|llama-4|pixtral|vision)/i;
 
 export function isModelId(value) {
   return typeof value === 'string' && MODEL_ID.test(value.trim());
+}
+
+export function isLikelyVisionModel(modelId) {
+  return typeof modelId === 'string' && VISION_MODEL_HINT.test(modelId.trim());
 }
 
 export function createAiClient({
@@ -51,8 +54,12 @@ export function createAiClient({
       }
     },
 
-    /** One-shot vision call used to describe a page image at upload time. */
+    /** One-shot vision call used to describe a page image or attached screenshot. */
     async describeImage({ model, prompt, image, mime = 'image/png', signal }) {
+      const url =
+        typeof image === 'string' && image.startsWith('data:')
+          ? image
+          : `data:${mime};base64,${Buffer.from(image).toString('base64')}`;
       const completion = await client.chat.completions.create(
         {
           model,
@@ -63,7 +70,7 @@ export function createAiClient({
                 { type: 'text', text: prompt },
                 {
                   type: 'image_url',
-                  image_url: { url: `data:${mime};base64,${Buffer.from(image).toString('base64')}` },
+                  image_url: { url, detail: 'high' },
                 },
               ],
             },

@@ -1,6 +1,6 @@
 /**
- * Small, dependency-free Markdown renderer for chat bubbles. Input is escaped
- * first, so model output cannot inject HTML.
+ * Small, dependency-free Markdown renderer for chat bubbles and note previews.
+ * Input is escaped first, so model output cannot inject HTML.
  */
 export function renderMarkdown(source) {
   const lines = escapeHtml(String(source ?? '')).split('\n');
@@ -25,11 +25,13 @@ export function renderMarkdown(source) {
     }
   };
   const flushTable = () => {
-    if (tableRows.length >= 2) {
+    if (tableRows.length >= 2 && isSeparatorRow(tableRows[1])) {
       const [head, , ...body] = tableRows;
       const cells = (row, tag) =>
-        `<tr>${row.split('|').slice(1, -1).map((c) => `<${tag}>${inline(c.trim())}</${tag}>`).join('')}</tr>`;
-      out.push(`<table><thead>${cells(head, 'th')}</thead><tbody>${body.map((r) => cells(r, 'td')).join('')}</tbody></table>`);
+        `<tr>${splitTableRow(row).map((c) => `<${tag}>${inline(c)}</${tag}>`).join('')}</tr>`;
+      out.push(
+        `<table><thead>${cells(head, 'th')}</thead><tbody>${body.map((r) => cells(r, 'td')).join('')}</tbody></table>`,
+      );
     } else if (tableRows.length) {
       out.push(`<p>${tableRows.map((r) => inline(r)).join('<br>')}</p>`);
     }
@@ -121,11 +123,26 @@ export function renderMarkdown(source) {
   return out.join('\n');
 }
 
+function splitTableRow(row) {
+  return row
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((c) => c.trim());
+}
+
+function isSeparatorRow(row) {
+  const cells = splitTableRow(row);
+  return cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c));
+}
+
 function inline(text) {
   return text
     .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/~~([^~]+)~~/g, '<del>$1</del>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1<em>$2</em>')
+    .replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>')
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
 }
 

@@ -24,8 +24,8 @@ export function createConversationsRepo(db) {
   );
 
   return {
-    list() {
-      return listStmt.all().map((row) => ({
+    async list() {
+      return (await listStmt.all()).map((row) => ({
         id: row.id,
         title: row.title,
         model: row.model,
@@ -35,16 +35,17 @@ export function createConversationsRepo(db) {
       }));
     },
 
-    get(id) {
-      const row = getStmt.get(id);
+    async get(id) {
+      const row = await getStmt.get(id);
       if (!row) return null;
+      const messages = await messagesStmt.all(id);
       return {
         id: row.id,
         title: row.title,
         model: row.model,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
-        messages: messagesStmt.all(id).map((m) => ({
+        messages: messages.map((m) => ({
           id: m.id,
           role: m.role,
           content: m.content,
@@ -53,37 +54,41 @@ export function createConversationsRepo(db) {
       };
     },
 
-    create({ title = 'New study session', model = null } = {}) {
+    async create({ title = 'New study session', model = null } = {}) {
       const id = randomUUID();
       const timestamp = now();
-      insertStmt.run(id, title.slice(0, 200), model, timestamp, timestamp);
+      await insertStmt.run(id, title.slice(0, 200), model, timestamp, timestamp);
       return this.get(id);
     },
 
-    setModel(id, model) {
-      db.prepare('UPDATE conversations SET model = ? WHERE id = ?').run(model, id);
+    async setModel(id, model) {
+      await db.prepare('UPDATE conversations SET model = ? WHERE id = ?').run(model, id);
     },
 
-    rename(id, title) {
+    async rename(id, title) {
       const clean = String(title ?? '').trim().slice(0, 200);
       if (!clean) return null;
-      db.prepare('UPDATE conversations SET title = ? WHERE id = ?').run(clean, id);
+      await db.prepare('UPDATE conversations SET title = ? WHERE id = ?').run(clean, id);
       return this.get(id);
     },
 
-    remove(id) {
-      return db.prepare('DELETE FROM conversations WHERE id = ?').run(id).changes > 0;
+    async remove(id) {
+      const results = await db.batch([
+        { sql: 'DELETE FROM messages WHERE conversation_id = ?', args: [id] },
+        { sql: 'DELETE FROM conversations WHERE id = ?', args: [id] },
+      ]);
+      return results[1].changes > 0;
     },
 
-    addMessage(conversationId, role, content) {
+    async addMessage(conversationId, role, content) {
       const timestamp = now();
-      const { lastInsertRowid } = insertMessageStmt.run(conversationId, role, content, timestamp);
-      touchStmt.run(timestamp, conversationId);
+      const { lastInsertRowid } = await insertMessageStmt.run(conversationId, role, content, timestamp);
+      await touchStmt.run(timestamp, conversationId);
       return { id: Number(lastInsertRowid), role, content, createdAt: timestamp };
     },
 
-    recentMessages(id, limit = 12) {
-      return recentStmt.all(id, limit).reverse();
+    async recentMessages(id, limit = 12) {
+      return (await recentStmt.all(id, limit)).reverse();
     },
   };
 }

@@ -22,6 +22,19 @@ export function renderMarkdown(source) {
     return `\u0000CODE${idx}\u0000`;
   });
 
+  const followUps = [];
+  text = text.replace(/&lt;FollowUp\b([\s\S]*?)\/&gt;/gi, (match, attrs) => {
+    const labelMatch = attrs.match(/\blabel="([^"]*)"/i);
+    const queryMatch = attrs.match(/\bquery="([^"]*)"/i);
+    if (!labelMatch && !queryMatch) return match;
+    const label = (labelMatch?.[1] ?? queryMatch?.[1] ?? '').replace(/\s+/g, ' ').trim();
+    const query = (queryMatch?.[1] ?? labelMatch?.[1] ?? '').replace(/\s+/g, ' ').trim();
+    if (!label || !query) return '';
+    const idx = followUps.length;
+    followUps.push({ label, query });
+    return `\n\n\u0000FOLLOWUP${idx}\u0000\n\n`;
+  });
+
   const displayMaths = [];
   text = text.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => {
     const idx = displayMaths.length;
@@ -118,6 +131,18 @@ export function renderMarkdown(source) {
     }
     if (inCode) {
       codeLines.push(line);
+      continue;
+    }
+
+    const fup = line.trim().match(/^\u0000FOLLOWUP(\d+)\u0000$/);
+    if (fup) {
+      flushParagraph();
+      closeList();
+      flushTable();
+      const { label, query } = followUps[Number(fup[1])];
+      out.push(
+        `<div class="followup-row"><button type="button" class="followup-chip" data-query="${escapeAttr(unescapeHtml(query))}"><span>${formatInline(label)}</span></button></div>`,
+      );
       continue;
     }
 

@@ -5,12 +5,12 @@ export function createSettingsRepo(db) {
   );
 
   return {
-    get(key, fallback = null) {
-      const row = getStmt.get(key);
+    async get(key, fallback = null) {
+      const row = await getStmt.get(key);
       return row ? row.value : fallback;
     },
-    set(key, value) {
-      setStmt.run(key, String(value));
+    async set(key, value) {
+      await setStmt.run(key, String(value));
       return value;
     },
   };

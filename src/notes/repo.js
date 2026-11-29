@@ -183,6 +183,26 @@ export function createNotesRepo(db) {
         text: row.text,
       }));
     },
+
+    /** Representative chunks across uploaded notes for broad summary/quiz/visual prompts. */
+    async sampleChunks(limit = 8) {
+      const rows = await db
+        .prepare(
+          `SELECT c.note_id, c.id AS chunk_id, c.text, n.title
+             FROM note_chunks c
+             JOIN notes n ON n.id = c.note_id
+            ORDER BY c.idx ASC, n.created_at DESC
+            LIMIT ?`,
+        )
+        .all(limit);
+
+      return rows.map((row) => ({
+        noteId: row.note_id,
+        chunkId: row.chunk_id,
+        title: row.title,
+        text: row.text,
+      }));
+    },
   };
 }
 

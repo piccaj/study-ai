@@ -40,7 +40,8 @@ export async function extractText({ buffer, filename, mimetype }) {
 
   if (TEXT_EXTENSIONS.has(ext)) {
     const raw = buffer.toString('utf8').replace(/^\uFEFF/, '');
-    return normalize(ext === '.html' || ext === '.htm' ? stripHtml(raw) : raw);
+    if (ext === '.html' || ext === '.htm') return normalize(stripHtml(convertHtmlTables(raw)));
+    return normalize(raw);
   }
 
   if (ext === '.pdf') return normalize(await extractPdf(buffer));
@@ -67,10 +68,33 @@ async function extractPdf(buffer) {
       const page = await doc.getPage(pageNo);
       const content = await page.getTextContent();
       let text = '';
+      let prevY = null;
+      let prevEndX = null;
+
       for (const item of content.items) {
-        text += item.str;
-        text += item.hasEOL ? '\n' : ' ';
+        const str = item.str ?? '';
+        const x = item.transform?.[4];
+        const y = item.transform?.[5];
+
+        if (prevY !== null && typeof y === 'number' && Math.abs(y - prevY) > 3 && !text.endsWith('\n')) {
+          text += '\n';
+          prevEndX = null;
+        } else if (prevEndX !== null && typeof x === 'number' && x - prevEndX > 18 && str.trim()) {
+          // Preserve horizontal column gaps in PDF tables.
+          text += '\t';
+        }
+
+        text += str;
+        if (item.hasEOL) {
+          text += '\n';
+          prevEndX = null;
+        } else {
+          if (!str.endsWith(' ')) text += ' ';
+          if (typeof x === 'number') prevEndX = x + (item.width ?? 0);
+        }
+        if (typeof y === 'number') prevY = y;
       }
+
       pages.push(text.trim());
       page.cleanup();
     }
@@ -82,8 +106,37 @@ async function extractPdf(buffer) {
 
 async function extractDocx(buffer) {
   const { default: mammoth } = await import('mammoth');
+  try {
+    const { value: html } = await mammoth.convertToHtml({ buffer });
+    if (html) return stripHtml(convertHtmlTables(html));
+  } catch {
+    // Fallback to raw text extraction for edge-case documents.
+  }
   const { value } = await mammoth.extractRawText({ buffer });
   return value;
+}
+
+function convertHtmlTables(html) {
+  return String(html).replace(/<table[\s\S]*?<\/table>/gi, (tableHtml) => {
+    const rows = [...tableHtml.matchAll(/<tr[\s\S]*?<\/tr>/gi)].map((m) =>
+      [...m[0].matchAll(/<(t[dh])[^>]*>([\s\S]*?)<\/\1>/gi)].map((c) =>
+        stripHtml(c[2]).replace(/\s+/g, ' ').replace(/\|/g, '\\|').trim(),
+      ),
+    ).filter((r) => r.length > 0);
+
+    if (!rows.length) return ' ';
+    const cols = Math.max(...rows.map((r) => r.length));
+    const pad = (row) => Array.from({ length: cols }, (_, i) => row[i] ?? '');
+    const header = pad(rows[0]);
+    const sep = header.map(() => '---');
+    const body = rows.slice(1).map(pad);
+    const lines = [
+      `| ${header.join(' | ')} |`,
+      `| ${sep.join(' | ')} |`,
+      ...body.map((r) => `| ${r.join(' | ')} |`),
+    ];
+    return `\n\n${lines.join('\n')}\n\n`;
+  });
 }
 
 function stripHtml(html) {
